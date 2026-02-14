@@ -52,6 +52,8 @@ const handleBlur = ()=>{
 
 <style scoped>
 .cell{
+    display: table-cell;
+
     border: 1px solid #e0e0e0;
 /*size */
     min-width: 100px;
