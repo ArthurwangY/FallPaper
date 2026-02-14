@@ -59,4 +59,32 @@ const newCell :Cell ={
         const number = row +1
         return `${letter}${number}`
     })
+    const selectCell = (row:number ,col :number )=>{
+    state.value.selectedCell = {row,col}
+    }
+    const updateCell = (value:string) =>{
+        if(!state.value.selectedCell) return
+        const {row,col} = state.value.selectedCell
+        const cell = getCell(row,col)
+        cell.value =value
+    }
+    //expandTable when Cell we want out of range
+    const expandTable = (row:number ,col:number)=> {
+        if(row>=state.value.rows){
+            state.value.cols = row + 15
+        }
+    }
+    return {
+        state,
+
+        visibleCells,
+        cellAddress,
+
+        getCell,
+        selectCell,
+        updateCell,
+        expandTable,
+        colIndexToLetter
+
+    }
 }
