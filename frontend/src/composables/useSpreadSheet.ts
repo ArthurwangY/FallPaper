@@ -1,6 +1,6 @@
 //this is a file to define table logic, it uses composable API of Vue3
 import {ref,computed} from 'vue'
-import type { TableState,Cell } from '../types'
+import type { TableState,Cell,Column,Row,Table } from '../types'
 //useSpreadSheet func,used for displayed and operating the status of the table
 
 export function useSpreadSheet(){
@@ -16,7 +16,7 @@ const state = ref<TableState>({
 
 //get the cell at the specified postion
 const getCell = (row:number,col:number):Cell =>{
-    const key ='${row}-${col}'
+    const key = `${row}-${col}`
 
 //create a new one if the cell doesnot exist
 

@@ -1,139 +1,363 @@
 <script setup lang="ts">
-import {ref,onMounted} from 'vue'
-import { useSpreadSheet } from '../../composables/useSpreadSheet'
+import { ref, onMounted } from 'vue'
+import { useDataSpreadSheet } from '../../composables/useDataSpreadSheet'
 import Cell from './Cell.vue'
-import { valueToNode } from '@babel/types'
 
-const {state,visibleCells,selectCell,updateCell} = useSpreadSheet()
+const {
+  state,
+  visibleCells,
+  cellAddress,
+  selectCell,
+  updateCell,
+  handleCellClick,
+  handleScroll,
+  isLoading,
+  error,
+  currentTable,
+  columns
+} = useDataSpreadSheet()
 
-const handleCellClick = (row: number,col: number)=>{
-    selectCell(row,col)
+const handleCellUpdate = (row: number, col: number, value: string) => {
+  updateCell(row, col, value)
 }
 
-const handleCellUpdate = (row: number,col: number,value: string)=>{
-    const cellkey = `${row}-${col}`
-
-    const cell = state.value.cells.get(cellkey)
-
-    if(cell){
-        cell.value = value
-    }
+const reloadPage = () => {
+  window.location.reload()
 }
 
-const handleScroll = (event:Event)=>{
-    const container = event.target as HTMLElement
-    
-    const scrollTop = container.scrollTop
-    const scrollLeft = container.scrollLeft
-    const clientHeight = container.clientHeight
-    const clientWidth = container.clientWidth
-    const scrollHeight = container.scrollHeight
-    const scrollWidth = container.scrollWidth
-
-    if (scrollTop+clientHeight > scrollHeight-200){
-        const lastVisibleRow = Math.floor((scrollTop + clientHeight)/30)
-
-        state.value.rows = Math.max(state.value.rows,lastVisibleRow + 50)
-    }
-    if (scrollLeft+clientWidth > scrollWidth - 200){
-        const lastVisibleCol = Math.floor((scrollLeft+clientWidth)/100)
-        state.value.cols = Math.max(state.value.cols,lastVisibleCol+10)
-    }
-}
+// Initialize with default project for testing
+onMounted(async () => {
+  // For testing: create a default project
+  // In production, this would be triggered by user action
+  try {
+    // TODO: Remove this test code - replace with project selection UI
+    console.log('Initializing spreadsheet...')
+  } catch (err) {
+    console.error('Failed to initialize:', err)
+  }
+})
 </script>
 
 <template>
-    <div class="spreadSheet">
-        <div class="table-container" @scroll="handleScroll">
-            <div class="table">
-                <div
-                v-for="(row,rowIndex) in visibleCells"
-                :key = "rowIndex"
-                class="table-row"
-                >
-                <Cell
-                v-for="(cell,colIndex) in row"
-                :key="`${rowIndex}-${colIndex}`"
-                :value = "cell.value"
-                :row  = "rowIndex"
-                :col  = "colIndex"
-                :selected = "state.selectedCell?.row === rowIndex && state.selectedCell?.col === colIndex"
-                :on-cell-click = "handleCellClick" 
-                @update = "(value)=>handleCellUpdate(rowIndex,colIndex,value)"
-                />
-                </div>        
-            </div>
-        </div>
+  <div class="spreadSheet">
+    <!-- Loading state -->
+    <div v-if="isLoading" class="loading-overlay">
+      <div class="loading-spinner"></div>
+      <div class="loading-text">Loading...</div>
     </div>
+
+    <!-- Error state -->
+    <div v-if="error" class="error-overlay">
+      <div class="error-message">{{ error }}</div>
+      <button class="error-retry" @click="reloadPage">Retry</button>
+    </div>
+
+    <!-- No table selected -->
+    <div v-if="!currentTable && !isLoading" class="empty-state">
+      <div class="empty-icon">📋</div>
+      <div class="empty-title">No Table Selected</div>
+      <div class="empty-description">
+        Open or create a project to start working with tables.
+      </div>
+      <div class="empty-actions">
+        <button class="btn-primary">Create Project</button>
+        <button class="btn-secondary">Open Project</button>
+      </div>
+    </div>
+
+    <!-- Table view -->
+    <div v-else class="table-container" @scroll="handleScroll">
+      <!-- Column headers -->
+      <div class="column-headers" v-if="columns && columns.length > 0">
+        <div class="header-cell corner"></div>
+        <div
+          v-for="(col, index) in columns"
+          :key="col.ID"
+          class="header-cell"
+          :style="{ width: col.Width + 'px' }"
+        >
+          {{ col.Name }}
+        </div>
+      </div>
+
+      <!-- Table body -->
+      <div class="table-body">
+        <!-- Row numbers -->
+        <div class="row-numbers">
+          <div
+            v-for="(row, rowIndex) in visibleCells"
+            :key="'row-' + rowIndex"
+            class="row-number"
+          >
+            {{ rowIndex + 1 }}
+          </div>
+        </div>
+
+        <!-- Data cells -->
+        <div class="table">
+          <div
+            v-for="(row, rowIndex) in visibleCells"
+            :key="rowIndex"
+            class="table-row"
+          >
+            <Cell
+              v-for="(cell, colIndex) in row"
+              :key="`${rowIndex}-${colIndex}`"
+              :value="cell.value"
+              :row="rowIndex"
+              :col="colIndex"
+              :selected="state.selectedCell?.row === rowIndex && state.selectedCell?.col === colIndex"
+              :on-cell-click="handleCellClick"
+              @update="(value) => handleCellUpdate(rowIndex, colIndex, value)"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 </template>
 
 <style scoped>
 .spreadSheet {
-  /* 占据父容器的全部空间 */
   flex: 1;
-  
-  /* 垂直排列 */
   display: flex;
   flex-direction: column;
-  
-  /* 隐藏溢出，由内部容器处理滚动 */
   overflow: hidden;
-  
-  /* 背景色 */
   background-color: #f9f9f9;
+  position: relative;
 }
 
-.table-container {
-  /* 占据剩余空间 */
+/* Loading overlay */
+.loading-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(255, 255, 255, 0.8);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.loading-spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid #f3f3f3;
+  border-top: 4px solid #42b983;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.loading-text {
+  margin-top: 12px;
+  color: #666;
+  font-size: 14px;
+}
+
+/* Error overlay */
+.error-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(255, 255, 255, 0.9);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 20px;
+}
+
+.error-message {
+  color: #f44336;
+  font-size: 16px;
+  margin-bottom: 16px;
+  text-align: center;
+  max-width: 400px;
+}
+
+.error-retry {
+  padding: 8px 16px;
+  background-color: #42b983;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.error-retry:hover {
+  background-color: #3aa876;
+}
+
+/* Empty state */
+.empty-state {
   flex: 1;
-  
-  /* 启用滚动 */
-  overflow: auto;
-  
-  /* 边框 */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  text-align: center;
+}
+
+.empty-icon {
+  font-size: 48px;
+  margin-bottom: 16px;
+}
+
+.empty-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: #333;
+  margin-bottom: 8px;
+}
+
+.empty-description {
+  font-size: 14px;
+  color: #666;
+  margin-bottom: 24px;
+  max-width: 400px;
+}
+
+.empty-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.btn-primary,
+.btn-secondary {
+  padding: 10px 20px;
+  border-radius: 4px;
+  font-size: 14px;
+  cursor: pointer;
+  border: none;
+}
+
+.btn-primary {
+  background-color: #42b983;
+  color: white;
+}
+
+.btn-primary:hover {
+  background-color: #3aa876;
+}
+
+.btn-secondary {
+  background-color: #f5f5f5;
+  color: #333;
   border: 1px solid #ddd;
-  
-  /* 阴影 */
+}
+
+.btn-secondary:hover {
+  background-color: #e9e9e9;
+}
+
+/* Table container */
+.table-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  border: 1px solid #ddd;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
+/* Column headers */
+.column-headers {
+  display: flex;
+  background-color: #f8f9fa;
+  border-bottom: 1px solid #ddd;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.header-cell {
+  padding: 8px;
+  font-weight: 600;
+  font-size: 12px;
+  color: #666;
+  border-right: 1px solid #ddd;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.header-cell.corner {
+  width: 40px;
+  background-color: #f8f9fa;
+  border-right: 1px solid #ddd;
+}
+
+/* Table body */
+.table-body {
+  display: flex;
+  flex: 1;
+  overflow: auto;
+}
+
+/* Row numbers */
+.row-numbers {
+  background-color: #f8f9fa;
+  border-right: 1px solid #ddd;
+  position: sticky;
+  left: 0;
+  z-index: 5;
+}
+
+.row-number {
+  width: 40px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: #666;
+  border-bottom: 1px solid #e0e0e0;
+  flex-shrink: 0;
+}
+
+/* Table */
 .table {
-  /* 使用 table 布局，确保列宽一致 */
   display: table;
-  
-  /* 固定表格布局，提高性能 */
   table-layout: fixed;
-  
-  /* 最小宽度适应内容 */
   min-width: fit-content;
 }
 
 .table-row {
-  /* table 行布局 */
   display: table-row;
 }
 
-/* 滚动条样式 - WebKit 浏览器（Chrome, Safari, Edge） */
-
-/* 滚动条宽度 */
+/* Scrollbar styles */
 .table-container::-webkit-scrollbar {
-  width: 8px;    /* 垂直滚动条宽度 */
-  height: 8px;   /* 水平滚动条高度 */
+  width: 8px;
+  height: 8px;
 }
 
-/* 滚动条轨道 */
 .table-container::-webkit-scrollbar-track {
   background: #f1f1f1;
   border-radius: 4px;
 }
 
-/* 滚动条滑块 */
 .table-container::-webkit-scrollbar-thumb {
   background: #c1c1c1;
   border-radius: 4px;
 }
 
-/* 滑块悬停效果 */
 .table-container::-webkit-scrollbar-thumb:hover {
   background: #a8a8a8;
 }
