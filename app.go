@@ -8,7 +8,11 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/nfnt/resize"
 	"gorm.io/driver/sqlite"
@@ -18,9 +22,11 @@ import (
 )
 
 type App struct {
-	ctx     context.Context
-	db      *gorm.DB
-	project *models.Project
+	ctx           context.Context
+	db            *gorm.DB
+	project       *models.Project
+	tempFilePath  string // 临时文件路径（未保存时使用）
+	isSaved       bool   // 项目是否已保存到用户指定路径
 }
 
 func NewApp() *App {
@@ -33,31 +39,43 @@ func (a *App) startup(ctx context.Context) {
 }
 
 // 创建新项目
-func (a *App) CreateProject(path, name string) error {
-	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+func (a *App) CreateProject() error {
+	// 创建临时文件
+	tempFile, err := os.CreateTemp("", "fallpaper_*.db")
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to create temp file: %w", err)
+	}
+	tempFilePath := tempFile.Name()
+	tempFile.Close()
+
+	// 打开数据库
+	db, err := gorm.Open(sqlite.Open(tempFilePath), &gorm.Config{})
+	if err != nil {
+		os.Remove(tempFilePath) // 清理临时文件
+		return fmt.Errorf("failed to open database: %w", err)
 	}
 
+	// 自动迁移表结构
 	err = db.AutoMigrate(&models.Project{}, &models.Table{}, &models.Column{}, &models.Row{}, &models.Cell{})
 	if err != nil {
-		return err
+		db = nil
+		os.Remove(tempFilePath) // 清理临时文件
+		return fmt.Errorf("failed to migrate database: %w", err)
 	}
 
-	// 创建默认表
-	table := models.Table{
-		Name: "错题本",
-		Columns: []models.Column{
-			{Name: "题目", Key: "col_question", Type: "text", Width: 300, Order: 0},
-			{Name: "图片", Key: "col_image", Type: "image", Width: 200, Order: 1},
-			{Name: "答案", Key: "col_answer", Type: "text", Width: 300, Order: 2},
-			{Name: "备注", Key: "col_note", Type: "text", Width: 200, Order: 3},
-		},
-	}
-	db.Create(&table)
+	// 不创建默认表格，用户从空白开始
 
 	a.db = db
-	a.project = &models.Project{Name: name, Path: path}
+	a.tempFilePath = tempFilePath
+	a.isSaved = false
+
+	// 创建项目记录（可选）
+	a.project = &models.Project{
+		Name: "新建多维表格", // 默认名称
+		Path: tempFilePath, // 临时路径
+		UpdateAt: time.Now(),
+	}
+
 	return nil
 }
 
@@ -74,7 +92,20 @@ func (a *App) OpenProject(path string) error {
 	}
 
 	a.db = db
-	a.project = &models.Project{Path: path}
+	a.tempFilePath = "" // 不是临时文件
+	a.isSaved = true    // 已保存项目
+
+	// 从文件路径提取项目名称（去除扩展名）
+	projectName := filepath.Base(path)
+	if ext := filepath.Ext(projectName); ext != "" {
+		projectName = projectName[:len(projectName)-len(ext)]
+	}
+
+	a.project = &models.Project{
+		Name: projectName,
+		Path: path,
+		UpdateAt: time.Now(),
+	}
 	return nil
 }
 
@@ -150,4 +181,91 @@ func (a *App) DeleteRow(rowID uint) error {
 func (a *App) SaveProject() error {
 	// SQLite 自动保存，此处可留空或做额外处理
 	return nil
+}
+
+// 另存项目为
+func (a *App) SaveProjectAs(path string, name ...string) error {
+	if a.db == nil {
+		return fmt.Errorf("no project opened")
+	}
+
+	// 如果已经是保存的项目，直接使用当前数据库
+	if a.isSaved && a.project != nil && a.project.Path == path {
+		// 已经是同一路径，无需操作
+		return nil
+	}
+
+	// 复制数据库文件到新路径
+	var sourcePath string
+	if a.tempFilePath != "" {
+		sourcePath = a.tempFilePath
+	} else if a.project != nil && a.project.Path != "" {
+		sourcePath = a.project.Path
+	} else {
+		return fmt.Errorf("no source database file found")
+	}
+
+	// 复制文件
+	sourceFile, err := os.Open(sourcePath)
+	if err != nil {
+		return fmt.Errorf("failed to open source database: %w", err)
+	}
+	defer sourceFile.Close()
+
+	destFile, err := os.Create(path)
+	if err != nil {
+		return fmt.Errorf("failed to create destination file: %w", err)
+	}
+	defer destFile.Close()
+
+	_, err = io.Copy(destFile, sourceFile)
+	if err != nil {
+		return fmt.Errorf("failed to copy database file: %w", err)
+	}
+
+	// 更新项目状态
+	a.isSaved = true
+
+	// 清理临时文件（如果是临时文件）
+	if a.tempFilePath != "" && a.tempFilePath != path {
+		os.Remove(a.tempFilePath) // 注意：如果复制失败，临时文件仍存在
+		a.tempFilePath = ""
+	}
+
+	// 确定项目名称
+	var projectName string
+	if len(name) > 0 && name[0] != "" {
+		// 使用用户提供的名称
+		projectName = name[0]
+	} else {
+		// 从文件路径提取项目名称
+		projectName = filepath.Base(path)
+		if ext := filepath.Ext(projectName); ext != "" {
+			projectName = projectName[:len(projectName)-len(ext)]
+		}
+	}
+
+	// 更新项目信息
+	a.project = &models.Project{
+		Name: projectName,
+		Path: path,
+		UpdateAt: time.Now(),
+	}
+
+	// 重新打开数据库连接（指向新路径）
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		return fmt.Errorf("failed to reopen database: %w", err)
+	}
+	a.db = db
+
+	return nil
+}
+
+// 获取项目信息
+func (a *App) GetProjectInfo() (*models.Project, error) {
+	if a.project == nil {
+		return nil, fmt.Errorf("no project opened")
+	}
+	return a.project, nil
 }

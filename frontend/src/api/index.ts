@@ -5,6 +5,8 @@ import {
   CreateProject,
   OpenProject,
   SaveProject,
+  SaveProjectAs,
+  GetProjectInfo,
   GetTables,
   GetTableStructure,
   GetRows,
@@ -33,8 +35,8 @@ export function isBackendAvailable(): boolean {
 
 // Project API
 export const projectAPI = {
-  async createProject(path: string, name: string): Promise<void> {
-    return CreateProject(path, name)
+  async createProject(): Promise<void> {
+    return CreateProject()
   },
 
   async openProject(path: string): Promise<void> {
@@ -43,6 +45,23 @@ export const projectAPI = {
 
   async saveProject(): Promise<void> {
     return SaveProject()
+  },
+
+  async saveProjectAs(path: string, name?: string): Promise<void> {
+    if (name !== undefined) {
+      return SaveProjectAs(path, [name])
+    } else {
+      return SaveProjectAs(path, [])
+    }
+  },
+
+  async getProjectInfo(): Promise<Project | null> {
+    try {
+      return await GetProjectInfo() as Project
+    } catch (error) {
+      console.error('Failed to get project info:', error)
+      return null
+    }
   }
 }
 

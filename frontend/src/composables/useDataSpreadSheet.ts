@@ -174,6 +174,7 @@ export function useDataSpreadSheet() {
   const columns = database.columns
   const isLoading = database.isLoading
   const error = database.error
+  const currentProject = database.currentProject
 
   return {
     // State
@@ -184,6 +185,7 @@ export function useDataSpreadSheet() {
     columns,
     isLoading,
     error,
+    currentProject,
 
     // Actions
     selectCell: spreadsheet.selectCell,

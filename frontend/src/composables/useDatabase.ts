@@ -48,15 +48,18 @@ export function useDatabase() {
   }
 
   // Create new project
-  async function createProject(path: string, name: string): Promise<void> {
+  async function createProject(): Promise<void> {
     try {
       isLoading.value = true
       error.value = null
-      await api.project.createProject(path, name)
-      currentProject.value = {
-        ID: 0, // Will be set by backend
-        Name: name,
-        Path: path,
+      await api.project.createProject()
+
+      // 获取项目信息以获取实际路径（可能是临时路径）
+      const projectInfo = await api.project.getProjectInfo()
+      currentProject.value = projectInfo || {
+        ID: 0,
+        Name: '新建多维表格', // 默认名称
+        Path: '', // 临时路径，后端管理
         Table: [],
         UpdateAt: ''
       }
@@ -210,6 +213,26 @@ export function useDatabase() {
     }
   }
 
+  // Save project as
+  async function saveProjectAs(path: string, name?: string): Promise<void> {
+    try {
+      isLoading.value = true
+      error.value = null
+      await api.project.saveProjectAs(path, name)
+
+      // 更新项目信息
+      const projectInfo = await api.project.getProjectInfo()
+      if (projectInfo) {
+        currentProject.value = projectInfo
+      }
+    } catch (err: unknown) {
+      error.value = getErrorMessage(err) || 'Failed to save project'
+      throw err
+    } finally {
+      isLoading.value = false
+    }
+  }
+
   // Convert backend data to UI grid format
   const uiGrid = computed((): UIGrid => {
     if (!currentTable.value || columns.value.length === 0) {
@@ -273,6 +296,7 @@ export function useDatabase() {
     createNewRow,
     updateCellValue,
     deleteRow,
+    saveProjectAs,
 
     // Utilities
     getCellValue,

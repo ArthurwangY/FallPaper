@@ -14,8 +14,13 @@ const {
   isLoading,
   error,
   currentTable,
-  columns
+  columns,
+  currentProject,
+  createProject,
+  loadProject
 } = useDataSpreadSheet()
+
+const fileInput = ref<HTMLInputElement | null>(null)
 
 const handleCellUpdate = (row: number, col: number, value: string) => {
   updateCell(row, col, value)
@@ -23,6 +28,48 @@ const handleCellUpdate = (row: number, col: number, value: string) => {
 
 const reloadPage = () => {
   window.location.reload()
+}
+
+const handleCreateProject = async () => {
+  try {
+    console.log('Creating new project...')
+    await createProject()
+    console.log('Project created successfully')
+  } catch (err) {
+    console.error('Failed to create project:', err)
+    // 可以在这里显示错误信息给用户
+  }
+}
+
+const handleOpenProject = async () => {
+  console.log('Opening file dialog...')
+  // 触发隐藏的文件输入元素
+  if (fileInput.value) {
+    fileInput.value.click()
+  }
+}
+
+const handleFileSelected = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  if (!input.files || input.files.length === 0) {
+    return
+  }
+
+  const file = input.files[0]
+  const filePath = (file as any).path || file.name
+  console.log('Selected file:', file.name, filePath)
+
+  try {
+    // 使用文件的path属性（在Electron/Wails中可用）
+    await loadProject(filePath)
+    console.log('Project loaded successfully')
+  } catch (err) {
+    console.error('Failed to load project:', err)
+    // 可以在这里显示错误信息给用户
+  }
+
+  // 重置文件输入，以便可以选择同一个文件再次
+  input.value = ''
 }
 
 // Initialize with default project for testing
@@ -52,16 +99,16 @@ onMounted(async () => {
       <button class="error-retry" @click="reloadPage">Retry</button>
     </div>
 
-    <!-- No table selected -->
-    <div v-if="!currentTable && !isLoading" class="empty-state">
+    <!-- No project opened -->
+    <div v-if="!currentProject && !isLoading" class="empty-state">
       <div class="empty-icon">📋</div>
-      <div class="empty-title">No Table Selected</div>
+      <div class="empty-title">No Project Opened</div>
       <div class="empty-description">
         Open or create a project to start working with tables.
       </div>
       <div class="empty-actions">
-        <button class="btn-primary">Create Project</button>
-        <button class="btn-secondary">Open Project</button>
+        <button class="btn-primary" @click="handleCreateProject">Create Project</button>
+        <button class="btn-secondary" @click="handleOpenProject">Open Project</button>
       </div>
     </div>
 
@@ -114,6 +161,15 @@ onMounted(async () => {
         </div>
       </div>
     </div>
+
+    <!-- Hidden file input for opening projects -->
+    <input
+      ref="fileInput"
+      type="file"
+      style="display: none"
+      accept=".fp,.db"
+      @change="handleFileSelected"
+    />
   </div>
 </template>
 
